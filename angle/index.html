@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>スマホ角度レコーダー</title>
+<meta name="claude:search" content="Phone angle recorder (角度記録, 傾斜計, inclinometer logger). It records the phone's tilt and rotation over time, starting on a knock on the phone body, a spoken word, or a button. Shows live angles, a graph with min and max, and exports CSV. Yellow spirit-level look that turns red while recording.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd91a,#17150b);--ink:light-dark(#17150b,#ffe03d);--panel:light-dark(#fff,#262313);--pt:light-dark(#17150b,#f6f1da);--mute:light-dark(#5d5839,#bdb58d);--btn:light-dark(#17150b,#ffe03d);--bt:light-dark(#ffe03d,#17150b);--c1:light-dark(#c4210f,#ff7d6b);--c2:light-dark(#0a5fc2,#6fb4ff);--c3:light-dark(#7a5b00,#e3b93c);--c4:light-dark(#7d2aa8,#d392f2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+body.rec{--bg:#c4210f;--ink:#fff;--btn:#fff;--bt:#a81a0a}
+main{max-width:680px;margin:auto;padding:16px 16px 48px}
+h1{font-size:22px;line-height:1.2;margin:4px 0 12px}h2{font-size:19px;margin:28px 0 8px}
+button{font-family:inherit;font-weight:700;font-size:17px;line-height:1.2;min-height:48px;padding:10px 16px;border:2px solid var(--btn);border-radius:10px;background:none;color:var(--ink);touch-action:manipulation}
+button.main{background:var(--btn);color:var(--bt);width:100%;min-height:84px;font-size:23px}
+:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.live{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--bg);border-radius:14px;overflow:hidden}
+.live>div{background:var(--panel);color:var(--pt);padding:10px 12px}
+.live b{display:block;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+.live span{font-weight:700;font-size:14px}.live small{color:var(--mute);font-size:13px;display:block;line-height:1.35}
+.live svg{display:block;width:100%;height:64px}
+#msg{min-height:3.1em;margin:14px 0 10px;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.row button{flex:1 1 130px}
+.set{background:var(--panel);color:var(--pt);border-radius:14px;padding:6px 14px}
+.set label{display:flex;align-items:center;gap:10px;min-height:48px}
+.set input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--c2)}
+.set input[type=range]{width:100%;height:32px;accent-color:var(--c2)}
+.meter{height:14px;border-radius:7px;background:color-mix(in srgb,var(--pt) 15%,transparent);position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--c1)}
+.meter u{position:absolute;top:0;bottom:0;width:3px;background:var(--pt)}
+p.n{font-size:14px;margin:6px 0 10px;color:var(--mute)}
+#res{background:var(--panel);color:var(--pt);border-radius:14px;padding:14px;margin-top:24px}
+#res h2{margin-top:0}#res button{border-color:var(--pt);color:var(--pt)}
+#ch{width:100%;height:240px;display:block;touch-action:pan-y}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:7px 3px;text-align:right;border-top:1px solid color-mix(in srgb,var(--pt) 20%,transparent)}
+td:first-child,th:first-child{text-align:left;font-weight:700}
+</style></head><body><main>
+<h1>スマホ角度レコーダー</h1>
+<div class="live" id="live"></div>
+<p id="msg" role="status">まず「センサーを使う」を押してください。</p>
+<button class="main" id="go">センサーを使う</button>
+<div class="row"><button id="now" hidden>すぐ記録開始</button><button id="cancel" hidden>待機をやめる</button></div>
+
+<h2>記録の始め方</h2>
+<div class="set">
+<label><input type="checkbox" id="useTap" checked>本体をコンと叩いたら開始</label>
+<div class="meter" aria-hidden="true"><i id="mv"></i><u id="mt"></u></div>
+<label for="th">反応する強さ <output id="tho"></output></label>
+<input type="range" id="th" min="1" max="25" step="0.5" value="6">
+<p class="n">叩いたときに赤いバーが縦線を超えると開始します。勝手に始まるなら右へ、反応しなければ左へ。</p>
+<label><input type="checkbox" id="useVoice">声で操作（「スタート」「ストップ」）</label>
+<label><input type="checkbox" id="tapStop">もう一度叩いたら停止（動かす用途ではオフ推奨）</label>
+</div>
+
+<section id="res" hidden>
+<h2 id="rt">記録結果</h2>
+<svg id="ch" role="img" aria-label="角度の時間変化グラフ"></svg>
+<label style="display:flex;gap:10px;align-items:center;min-height:48px"><input type="checkbox" id="rel" style="width:24px;height:24px">開始時の角度を0°として表示</label>
+<table><thead><tr><th>角度</th><th>開始</th><th>最小</th><th>最大</th><th>終了</th></tr></thead><tbody id="tb"></tbody></table>
+<div class="row"><button id="dl" hidden>CSVを保存</button><button id="cp">CSVをコピー</button></div>
+<textarea id="tx" hidden readonly aria-label="CSVデータ" style="width:100%;height:120px;margin-top:10px;font-size:16px"></textarea>
+</section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),D=Math.PI/180,KEY='angle-rec-v1';
+const AX=[['縦の傾き','上端が上がると＋','--c1'],['横の傾き','右端が上がると＋','--c2'],['水平の回転','左回りが＋・開始時0°','--c3'],['動いた角度','開始の姿勢との差','--c4']];
+$('live').innerHTML=AX.map((a,i)=>`<div><span style="color:var(${a[2]})">${a[0]}</span><svg viewBox="-60 -32 120 64"><path d="M-54 0H54" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><g id="g${i}"><rect x="-30" y="-4" width="60" height="8" rx="3" fill="var(${a[2]})"/><circle cx="25" r="2" fill="var(--panel)"/></g></svg><b id="v${i}">--</b><small>${a[1]}</small></div>`).join('');
+
+let state='off',cur=null,q0=null,yaw=0,pre=[],rows=[],t0=0,wall=0,lastG=null,peak=0,ignore=0,lastS=0,saved=0,got=false,ac=null,lock=null,sr=null,dls=null,perms=null,abs=false;
+const say=t=>$('msg').textContent=t;
+const mul=(a,b)=>[a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+const quat=(a,b,g)=>{const h=(x,i)=>{const r=[Math.cos(x*D/2),0,0,0];r[i]=Math.sin(x*D/2);return r};return mul(mul(h(a,3),h(b,1)),h(g,2))};
+const clamp=x=>Math.max(-1,Math.min(1,x));
+// 姿勢 → 縦・横（重力基準）、水平回転・総変化量（基準姿勢 q0 との差）
+const calc=(s,ref,prev)=>{const r=mul(s.q,[ref[0],-ref[1],-ref[2],-ref[3]]);
+ let y=2*Math.atan2(r[3],r[0])/D;y=prev+((y-prev+180)%360+360)%360-180;
+ return[Math.asin(clamp(Math.sin(s.b*D)))/D,Math.asin(clamp(-Math.cos(s.b*D)*Math.sin(s.g*D)))/D,y,2*Math.acos(Math.min(1,Math.abs(r[0])))/D]};
+const f=x=>(Math.abs(x)<.05?0:x).toFixed(1);
+
+const onO=e=>{if(e.beta==null)return;got=true;
+ const n=performance.now(),s={t:n,a:e.alpha||0,b:e.beta,g:e.gamma};s.q=quat(s.a,s.b,s.g);cur=s;
+ if(!q0)q0=s.q;
+ const v=calc(s,q0,yaw);yaw=v[2];s.v=v;
+ if(n-lastS<18)return;lastS=n;
+ if(state==='rec')rows.push([Math.round(n-t0),...v,s.a,s.b,s.g].map((x,i)=>i?+x.toFixed(2):x));
+ else{pre.push(s);while(pre.length&&n-pre[0].t>2000)pre.shift()}};
+const onM=e=>{const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
+ const g=[a.x,a.y,a.z];if(lastG){const j=Math.hypot(g[0]-lastG[0],g[1]-lastG[1],g[2]-lastG[2]);peak=Math.max(peak,j);
+  if(j>+$('th').value&&performance.now()>ignore){
+   if(state==='arm'&&$('useTap').checked)start();
+   else if(state==='rec'&&$('tapStop').checked)stop()}}
+ lastG=g};
+
+const ui=()=>{document.body.classList.toggle('rec',state==='rec');
+ $('go').textContent={off:'センサーを使う',ready:'待機する',arm:'待機中（押すとすぐ開始）',rec:'記録を止める'}[state];
+ $('now').hidden=state!=='ready';$('cancel').hidden=state!=='arm'};
+const draw=()=>{if(cur){cur.v.forEach((x,i)=>{$('v'+i).textContent=f(x)+'°';$('g'+i).setAttribute('transform',`rotate(${-x})`)})}
+ $('mv').style.width=Math.min(100,peak/25*100)+'%';peak*=.95;
+ if(state==='rec')say('記録中 '+((performance.now()-t0)/1000).toFixed(1)+' 秒');
+ requestAnimationFrame(draw)};
+const beep=(hz,n=1)=>{try{for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.18;o.frequency.value=hz;g.gain.value=.25;o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.12)}}catch{}try{navigator.vibrate?.(60)}catch{}};
+
+const NG='ここでは角度センサーを使えません。スマホのSafariまたはChromeで、https:// で始まるアドレスから開いてください。';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function sensor(){
+ // iOSの許可はボタン操作の直後でないと出ないため、最初に呼ぶ
+ try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}
+ let ok=null;
+ const ask=async()=>{try{const R=[window.DeviceMotionEvent,window.DeviceOrientationEvent].filter(x=>x&&x.requestPermission).map(x=>x.requestPermission());return(await Promise.all(R)).every(x=>x==='granted')}catch{return false}};
+ let st='granted';try{if(perms)st=await perms.state('motion')}catch{}
+ if(perms&&st!=='granted'){
+  if(st==='unavailable')return say(NG);
+  say('このあと許可の確認が出ます。許可するとページが読み直されるので、もう一度ボタンを押してください。');
+  try{await perms.request($('useVoice').checked?['motion','speech']:['motion'])}catch{}
+ }
+ ok=await ask();
+ addEventListener('deviceorientation',onO);addEventListener('devicemotion',onM);
+ await wait(1500);
+ if(!got)return say(ok?NG:'センサーが許可されていません。もう一度押して「許可」を選んでください。出ない場合は、リンクをSafariやChromeで直接開いてください。');
+ state='ready';ui();say('準備できました。設定を確認して「待機する」を押してください。')}
+async function wake(){try{lock=await navigator.wakeLock.request('screen')}catch{}}
+function arm(){state='arm';ignore=performance.now()+1500;ui();wake();voice();
+ const w=[$('useTap').checked&&'本体を叩く',$('useVoice').checked&&'「スタート」と言う','下のボタンを押す'].filter(Boolean);
+ say('待機中。'+w.join('、または')+'と記録が始まります。')}
+function start(){if(!cur)return;t0=performance.now();wall=Date.now();ignore=t0+1500;q0=cur.q;yaw=0;
+ // 開始の2秒前から残す（水平回転は開始時を0として逆向きにたどる）
+ let y=0;rows=pre.slice().reverse().map(s=>{const v=calc(s,q0,y);y=v[2];return[Math.round(s.t-t0),...v,s.a,s.b,s.g].map((x,i)=>i?+x.toFixed(2):x)}).reverse();
+ pre=[];state='rec';saved=t0;ui();wake();voice();beep(1200)}
+function stop(){state='ready';ui();beep(700,2);save();show();try{sr&&sr.abort()}catch{}sr=null;
+ say('記録しました（'+(rows.at(-1)[0]/1000).toFixed(1)+' 秒）。結果は下にあります。');$('res').scrollIntoView({block:'start'})}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({wall,rows}))}catch{}};
+setInterval(()=>{if(state==='rec')save()},10000);
+
+function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!$('useVoice').checked||sr)return;
+ if(!R){$('useVoice').checked=false;return}
+ const s=sr=new R();s.lang='ja-JP';s.continuous=true;s.interimResults=true;
+ s.onresult=e=>{let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript;
+  if(state==='arm'&&/スタート|開始|かいし|はじめ|始め/.test(t))start();
+  else if(state==='rec'&&performance.now()-t0>1500&&/ストップ|停止|ていし|終了|止め|とめ/.test(t))stop()};
+ s.onerror=e=>{if(/not-allowed|service|audio-capture/.test(e.error)){$('useVoice').checked=false;sr=null;if(state==='arm')say('声の操作はここでは使えません。本体を叩くか、ボタンで開始してください。')}};
+ s.onend=()=>{if(sr===s){sr=null;if(state==='arm'||state==='rec')setTimeout(voice,300)}};
+ try{s.start()}catch{sr=null}}
+
+$('go').onclick=()=>({off:sensor,ready:arm,arm:start,rec:stop})[state]();
+$('now').onclick=start;
+$('cancel').onclick=()=>{state='ready';ui();try{sr&&sr.abort()}catch{}sr=null;say('待機をやめました。')};
+const th=()=>{$('tho').textContent=$('th').value;$('mt').style.left=$('th').value/25*100+'%'};$('th').oninput=th;th();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(state==='rec'||state==='arm'))wake()});
+
+const start0=()=>rows.find(r=>r[0]>=0)||rows[0];
+function show(){if(!rows.length)return;$('res').hidden=false;$('tx').hidden=true;
+ const z=start0(),rel=$('rel').checked,live=rows.filter(r=>r[0]>=0),use=live.length?live:rows;
+ const val=(r,i)=>r[i+1]-(rel&&i<2?z[i+1]:0);
+ $('rt').textContent='記録結果 '+new Date(wall).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ $('tb').innerHTML=AX.map((a,i)=>{let lo=1e9,hi=-1e9;for(const r of use){const x=val(r,i);lo=Math.min(lo,x);hi=Math.max(hi,x)}
+  return`<tr><td style="color:var(${a[2]})">${a[0]}</td>${[val(z,i),lo,hi,val(use.at(-1),i)].map(x=>`<td>${f(x)}°</td>`).join('')}</tr>`}).join('');
+ const W=$('ch').clientWidth||320,H=240,L=40,B=24,T=8,step=Math.max(1,Math.ceil(rows.length/600)),pts=rows.filter((r,k)=>k%step===0||k===rows.length-1);
+ let lo=0,hi=0;for(const r of rows)for(let i=0;i<4;i++){const x=val(r,i);lo=Math.min(lo,x);hi=Math.max(hi,x)}
+ const st=[1,2,5,10,15,30,45,90,180,360,720].find(s=>(hi-lo)/s<=6)||1440;lo=Math.floor(lo/st)*st;hi=Math.max(lo+st,Math.ceil(hi/st)*st);
+ const a=rows[0][0],b=Math.max(a+100,rows.at(-1)[0]),X=t=>L+(t-a)/(b-a)*(W-L-8),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+ let s='';for(let v=lo;v<=hi;v+=st)s+=`<path d="M${L} ${Y(v)}H${W-8}" stroke="currentColor" stroke-opacity="${v?.15:.5}"/><text x="${L-5}" y="${Y(v)+4}" text-anchor="end" font-size="13" fill="currentColor">${v}°</text>`;
+ s+=`<path d="M${X(0)} ${T}V${H-B}" stroke="currentColor" stroke-dasharray="4 3"/><text x="${X(0)}" y="${H-6}" text-anchor="${X(0)>W/2?'end':'start'}" font-size="13" fill="currentColor">開始</text><text x="${W-8}" y="${H-6}" text-anchor="end" font-size="13" fill="currentColor">${(b/1000).toFixed(1)}秒</text>`;
+ s+=AX.map((c,i)=>`<path fill="none" stroke="var(${c[2]})" stroke-width="2" d="${pts.map((r,k)=>(k?'L':'M')+X(r[0]).toFixed(1)+' '+Y(val(r,i)).toFixed(1)).join('')}"/>`).join('');
+ $('ch').innerHTML=s}
+$('rel').onchange=show;const ro=new ResizeObserver(()=>{if(state!=='rec')show()});ro.observe($('ch'));
+const csv=()=>{const z=start0(),p=(n,k=2)=>String(n).padStart(k,'0');
+ return'経過秒,時刻,縦の傾き,横の傾き,水平の回転,動いた角度,縦(開始0),横(開始0),alpha,beta,gamma\r\n'+rows.map(r=>{const d=new Date(wall+r[0]);
+ return[(r[0]/1000).toFixed(3),`${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(),3)}`,r[1],r[2],r[3],r[4],(r[1]-z[1]).toFixed(2),(r[2]-z[2]).toFixed(2),r[5],r[6],r[7]].join(',')}).join('\r\n')};
+$('cp').onclick=async()=>{const t=csv();try{await navigator.clipboard.writeText(t);say('CSVをコピーしました。');$('cp').textContent='コピーしました';setTimeout(()=>$('cp').textContent='CSVをコピー',2000)}catch{$('tx').hidden=false;$('tx').value=t;$('tx').select()}};
+$('dl').onclick=async()=>{const d=new Date(wall),p=n=>String(n).padStart(2,'0');try{await dls.save({filename:`angle_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.csv`,data:'\ufeff'+csv()})}catch{$('dl').textContent='保存できませんでした'}};
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o?.rows?.length){rows=o.rows;wall=o.wall;show()}}catch{}
+const C=window.claude;if(!C?.use){dls={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'text/csv'})),a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};$('dl').hidden=false}else{C.use('downloads').then(d=>{dls=d;$('dl').hidden=!d}).catch(()=>{});C.use('permissions').then(p=>perms=p).catch(()=>{})}
+C?.hot?.snapshot?.(()=>{if(state==='rec')save();return{}});
+ui();draw();
+}</script></body></html>
